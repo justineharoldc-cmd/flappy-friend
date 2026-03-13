@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Flappy Friend Ultimate+ V6</title>
+<style>
+body {
+  margin:0;
+  font-family:sans-serif;
+  overflow:hidden;
+  background-image:url("flapi.jpg");
+  background-size:cover;
+  background-position:center;
+  background-repeat:no-repeat;
+  background-attachment:fixed;
+}
+
+#cloud-layer{
+  position:fixed;
+  top:0;
+  left:0;
+  width:200%;
+  height:100%;
+  background:url("https://ph.pinterest.com/pin/7881368095378119/.png") repeat-x;
+  background-size:800px;
+  animation:cloudMove 60s linear infinite;
+  opacity:.6;
+  z-index:-1;
+}
+@keyframes cloudMove{
+  0%{transform:translateX(0);}
+  100%{transform:translateX(-800px);}
+}
+
+#gameContainer{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  margin-top:70px;
+}
+
+canvas{
+  border:2px solid black;
+}
+
+#score-box{
+  position:absolute;
+  top:10px;
+  left:10px;
+  background:rgba(0,0,0,.5);
+  padding:6px 12px;
+  border-radius:6px;
+  color:white;
+  font-size:22px;
+}
+
+#quote{
+  position:absolute;
+  top:60px;
+  font-size:20px;
+  font-weight:bold;
+  color:yellow;
+  text-shadow:2px 2px 4px black;
+  opacity:0;
+  transition:.5s;
+}
+
+#start-screen{
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%,-50%);
+  font-size:32px;
+  color:white;
+  text-align:center;
+  text-shadow:2px 2px 6px black;
+}
+</style>
+</head>
+
+<body>
+
+<div id="cloud-layer"></div>
+
+<div id="score-box">
+Score: <span id="score">0</span> | High: <span id="high">0</span>
+</div>
+
+<div id="quote"></div>
+<div id="start-screen">Press Space to Start</div>
+
+<div id="gameContainer">
+<canvas id="gameCanvas" width="400" height="600"></canvas>
+</div>
+
+<script>
+const canvas=document.getElementById("gameCanvas");
+const ctx=canvas.getContext("2d");
+
+const scoreEl=document.getElementById("score");
+const highEl=document.getElementById("high");
+const quoteDiv=document.getElementById("quote");
+const startScreen=document.getElementById("start-screen");
+
+let animationId;
+let frame=0;
+let score=0;
+let gameOver=false;
+let gameStarted=false;
+
+/* BACKGROUND IMAGE */
+let bg=new Image();
+bg.src="bgbg.jpg";
+let bgX=0;
+
+/* HIGH SCORE */
+let highScore=localStorage.getItem("flappyHigh")||0;
+highEl.innerText=highScore;
+
+/* SOUNDS */
+const jumpSound=new Audio("https://actions.google.com/sounds/v1/cartoon/wood_plank_flicks.ogg");
+const hitSound=new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+const coinSound=new Audio("https://actions.google.com/sounds/v1/cartoon/pop.ogg");
+
+/* BIRD */
+let bird={
+  x:70,
+  y:200,
+  w:50,
+  h:50,
+  velocity:0,
+  gravity:.5,
+  jump:-10,
+  rotation:0
+};
+let birdImg=new Image();
+birdImg.src="filam.jpg";
+
+/* REALISTIC WINGS */
+let leftWing=new Image();
+let rightWing=new Image();
+leftWing.src="leftWing.png";   // <-- put left wing image here
+rightWing.src="rightWing.png"; // <-- put right wing image here
+let wingFlap=0;
+
+/* OBSTACLES */
+let pipes=[];
+let coins=[];
+
+/* FIREWORKS */
+let fireworks=[];
+
+/* QUOTES */
+const quotes=[
+  "Keep pushing forward!",
+  "You're unstoppable!",
+  "Believe in yourself!",
+  "You got this!",
+  "Stay focused!",
+  "Every score is progress!"
+];
+
+/* CONTROLS */
+function jump(){
+  if(!gameOver && gameStarted){
+    bird.velocity=bird.jump;
+    jumpSound.play();
+  } else if(!gameStarted){
+    startGame();
+  }
+}
+
+document.addEventListener("keydown",e=>{
+  if(e.code==="Space") jump();
+});
+canvas.addEventListener("click",jump);
+
+/* BACKGROUND SCROLL */
+function drawBackground(){
+  bgX-=1;
+  if(bgX<=-canvas.width) bgX=0;
+  ctx.drawImage(bg,bgX,0,canvas.width,canvas.height);
+  ctx.drawImage(bg,bgX+canvas.width,0,canvas.width,canvas.height);
+}
+
+/* CREATE PIPES */
+function createPipe(){
+  let gap=220-(score*2);
+  if(gap<150) gap=150;
+  let top=Math.random()*(canvas.height-gap-120)+60;
+  pipes.push({x:canvas.width,top:top,bottom:top+gap,passed:false});
+}
+
+/* CREATE COIN */
+function createCoin(){
+  coins.push({x:canvas.width,y:Math.random()*450+50,size:20});
+}
+
+/* FIREWORKS */
+function createFireworks(power=40){
+  for(let i=0;i<power;i++){
+    fireworks.push({
+      x:Math.random()*canvas.width,
+      y:Math.random()*200,
+      vx:(Math.random()-.5)*6,
+      vy:(Math.random()-.5)*6,
+      life:60
+    });
+  }
+}
+function drawFireworks(){
+  fireworks.forEach(p=>{
+    ctx.fillStyle=`hsl(${Math.random()*360},100%,50%)`;
+    ctx.beginPath();
+    ctx.arc(p.x,p.y,3,0,Math.PI*2);
+    ctx.fill();
+    p.x+=p.vx;
+    p.y+=p.vy;
+    p.life--;
+  });
+  fireworks=fireworks.filter(p=>p.life>0);
+}
+
+/* QUOTES */
+function showQuote(){
+  let text=quotes[Math.floor(Math.random()*quotes.length)];
+  quoteDiv.innerText=text;
+  quoteDiv.style.left="";
+  quoteDiv.style.right="";
+  if(Math.random()<0.5) quoteDiv.style.left="20px";
+  else quoteDiv.style.right="20px";
+  quoteDiv.style.opacity=1;
+  setTimeout(()=>quoteDiv.style.opacity=0,1200);
+}
+
+/* COLLISION */
+function hit(a,b){
+  return(a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y);
+}
+
+/* RESET */
+function resetGame(){
+  cancelAnimationFrame(animationId);
+  bird.y=200;
+  bird.velocity=0;
+  pipes=[];
+  coins=[];
+  score=0;
+  frame=0;
+  gameOver=false;
+  startScreen.style.display="block";
+  scoreEl.innerText=score;
+}
+
+/* START GAME */
+function startGame(){
+  gameStarted=true;
+  startScreen.style.display="none";
+  update();
+}
+
+/* MAIN LOOP */
+function update(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  drawBackground();
+
+  // BIRD PHYSICS
+  bird.velocity+=bird.gravity;
+  bird.y+=bird.velocity;
+  bird.rotation=Math.max(-.5,Math.min(bird.velocity/10,.8));
+
+  // PIPES
+  pipes.forEach(pipe=>{
+    ctx.fillStyle="green";
+    ctx.fillRect(pipe.x,0,60,pipe.top);
+    ctx.fillRect(pipe.x,pipe.bottom,60,canvas.height-pipe.bottom);
+    pipe.x-=2+(score*.05);
+    if(!pipe.passed && pipe.x<bird.x){
+      pipe.passed=true;
+      score++;
+      scoreEl.innerText=score;
+      showQuote();
+      if(score==10||score==20||score==50) createFireworks(80);
+    }
+    if(bird.x+bird.w>pipe.x && bird.x<pipe.x+60 && (bird.y<pipe.top || bird.y+bird.h>pipe.bottom)){
+      lose();
+    }
+  });
+
+  // COINS
+  coins.forEach((c,i)=>{
+    ctx.fillStyle="gold";
+    ctx.beginPath();
+    ctx.arc(c.x,c.y,c.size,0,Math.PI*2);
+    ctx.fill();
+    c.x-=3;
+    if(Math.hypot(bird.x-c.x,bird.y-c.y)<40){
+      coins.splice(i,1);
+      score+=2;
+      coinSound.play();
+      scoreEl.innerText=score;
+    }
+  });
+
+  drawFireworks();
+
+  // BIRD WITH REALISTIC WINGS
+  ctx.save();
+  ctx.translate(bird.x+bird.w/2,bird.y+bird.h/2);
+  ctx.rotate(bird.rotation);
+  let flapOffset=Math.sin(wingFlap*.3)*10;
+  ctx.drawImage(leftWing,-bird.w-10,-10,30,20+flapOffset);
+  ctx.drawImage(rightWing,bird.w-20,-10,30,20-flapOffset);
+  wingFlap++;
+  ctx.drawImage(birdImg,-bird.w/2,-bird.h/2,bird.w,bird.h);
+  ctx.restore();
+
+  // SPAWN
+  if(frame%120==0) createPipe();
+  if(frame%180==0) createCoin();
+  frame++;
+
+  if(!gameOver) animationId=requestAnimationFrame(update);
+}
+
+/* LOSE */
+function lose(){
+  if(gameOver) return;
+  gameOver=true;
+  hitSound.play();
+  createFireworks(80);
+  if(score>highScore){
+    highScore=score;
+    localStorage.setItem("flappyHigh",highScore);
+    highEl.innerText=highScore;
+  }
+  cancelAnimationFrame(animationId);
+
+  // Prompt and auto-restart
+  setTimeout(()=>{
+    if(confirm("Try again?")){
+      resetGame();
+      startGame(); // automatically restart
+    }
+  },500);
+}
+
+resetGame();
+</script>
+</body>
+</html>
